@@ -1,23 +1,68 @@
 name: Automatisation des tests DevSecOps
+
 on: push
+
+permissions:
+  contents: read
+
 jobs:
   Dependances:
+    name: Dépendances
     runs-on: ubuntu-latest
+
     steps:
-      - name: Dependances
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Préparer Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Résoudre les versions de requirements.txt
         run: |
-          echo "ecrire ici le scrypt de contrôle des dépendances"
+          python -m venv "$RUNNER_TEMP/devsecops-venv"
+          "$RUNNER_TEMP/devsecops-venv/bin/python" -m pip install --only-binary=:all: -r requirements.txt
+
+          mkdir -p "$RUNNER_TEMP/trivy-python"
+          "$RUNNER_TEMP/devsecops-venv/bin/python" -m pip freeze \
+            > "$RUNNER_TEMP/trivy-python/requirements.txt"
+
+      - name: Scanner les dépendances Python avec Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "${{ runner.temp }}/trivy-python"
+          scanners: "vuln"
+          severity: "HIGH,CRITICAL"
+          format: "table"
+          exit-code: "1"
+
   Dockerfile:
     runs-on: ubuntu-latest
     needs: Dependances
+
     steps:
-      - name: Test Dockerfile
-        run: |
-          echo "ecrire ici le scrypt de contrôle du Dockerfile"
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Construire l’image Docker
+        run: docker build --pull -t breakableflask:ci .
+
+      - name: Scanner l’image Docker avec Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "breakableflask:ci"
+          scanners: "vuln"
+          severity: "HIGH,CRITICAL"
+          format: "table"
+          exit-code: "1"
+
   Deploy:
     runs-on: ubuntu-latest
     needs: Dockerfile
+
     steps:
       - name: Deploy
-        run: |
-          echo "Rien à faire ici. Votre application est prête à être déployée"
+        run: echo "Rien à faire ici. Votre application est prête à être déployée"
